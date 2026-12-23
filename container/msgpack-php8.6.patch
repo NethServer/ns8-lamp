@@ -1,0 +1,100 @@
+# msgpack 3.0.0 (the version of the 8.5 image) for PHP 8.6. 3.0.1 is not used: it has the force_f32
+# field after the zend_object, which corrupts memory (open upstream PR msgpack/msgpack-php 193).
+# 1. Upstream fix msgpack/msgpack-php@cf19b26b6b (PR 185), not in a PECL release yet:
+#    unserialize_callback_func is a zend_string in PHP 8.6.
+# 2. Not upstream, mechanical replacements of UPGRADING.INTERNALS (php-8.6.0): XtOffsetOf() is removed,
+#    use offsetof(). zval_dtor() is removed, use zval_ptr_dtor_nogc().
+# Drop with a msgpack release that builds on PHP 8.6.
+diff --git a/msgpack_unpack.c b/msgpack_unpack.c
+index 88387e5..07275a9 100644
+--- a/msgpack_unpack.c
++++ b/msgpack_unpack.c
+@@ -276,15 +276,25 @@ static zend_class_entry* msgpack_unserialize_class(zval **container, zend_string
+         }
+ 
+         /* Check for unserialize callback */
++#if PHP_VERSION_ID >= 80600
++        /* php 8.6 turned the unserialize_callback_func global into a zend_string* */
++        if ((PG(unserialize_callback_func) == NULL) ||
++            (ZSTR_LEN(PG(unserialize_callback_func)) == 0)) {
++#else
+         if ((PG(unserialize_callback_func) == NULL) ||
+             (PG(unserialize_callback_func)[0] == '\0')) {
++#endif
+             incomplete_class = 1;
+             ce = PHP_IC_ENTRY;
+             break;
+         }
+ 
+         /* Call unserialize callback */
++#if PHP_VERSION_ID >= 80600
++        ZVAL_STR(&user_func, zend_string_dup(PG(unserialize_callback_func), false));
++#else
+         ZVAL_STRING(&user_func, PG(unserialize_callback_func));
++#endif
+         ZVAL_STR(&args[0], class_name);
+ 
+         func_call_status = call_user_function(CG(function_table), NULL, &user_func, &retval, 1, args);
+diff --git a/msgpack.c b/msgpack.c
+index 4e3124d..05386ed 100644
+--- a/msgpack.c
++++ b/msgpack.c
+@@ -275,7 +275,7 @@ PHP_MSGPACK_API int php_msgpack_unserialize(zval *return_value, char *str, size_
+         default:
+             MSGPACK_WARNING("[msgpack] (%s) Unknown result", __FUNCTION__);
+     }
+-    zval_dtor(return_value);
++    zval_ptr_dtor_nogc(return_value);
+     msgpack_unserialize_var_destroy(&mp.user.var_hash, 1);
+     RETVAL_FALSE;
+     return FAILURE;
+diff --git a/msgpack_class.c b/msgpack_class.c
+index 243d5ad..e530bf8 100644
+--- a/msgpack_class.c
++++ b/msgpack_class.c
+@@ -26,12 +26,12 @@ typedef struct {
+ } php_msgpack_unpacker_t;
+ 
+ static inline php_msgpack_base_t *msgpack_base_fetch_object(zend_object *obj) {
+-    return (php_msgpack_base_t *)((char*)(obj) - XtOffsetOf(php_msgpack_base_t, object));
++    return (php_msgpack_base_t *)((char*)(obj) - offsetof(php_msgpack_base_t, object));
+ }
+ #define Z_MSGPACK_BASE_P(zv) msgpack_base_fetch_object(Z_OBJ_P((zv)))
+ 
+ static inline php_msgpack_unpacker_t *msgpack_unpacker_fetch_object(zend_object *obj) {
+-    return (php_msgpack_unpacker_t *)((char*)(obj) - XtOffsetOf(php_msgpack_unpacker_t, object));
++    return (php_msgpack_unpacker_t *)((char*)(obj) - offsetof(php_msgpack_unpacker_t, object));
+ }
+ #define Z_MSGPACK_UNPACKER_P(zv) msgpack_unpacker_fetch_object(Z_OBJ_P((zv)))
+ 
+@@ -507,7 +507,7 @@ void msgpack_init_class() /* {{{ */ {
+     msgpack_ce = zend_register_internal_class(&ce);
+     msgpack_ce->create_object = php_msgpack_base_new;
+     memcpy(&msgpack_handlers, zend_get_std_object_handlers(),sizeof msgpack_handlers);
+-    msgpack_handlers.offset = XtOffsetOf(php_msgpack_base_t, object);
++    msgpack_handlers.offset = offsetof(php_msgpack_base_t, object);
+     msgpack_handlers.free_obj = php_msgpack_base_free;
+ 
+     zend_declare_class_constant_long(msgpack_ce, ZEND_STRS("OPT_PHPONLY") - 1, MSGPACK_CLASS_OPT_PHPONLY);
+@@ -518,7 +518,7 @@ void msgpack_init_class() /* {{{ */ {
+     msgpack_unpacker_ce = zend_register_internal_class(&ce);
+     msgpack_unpacker_ce->create_object = php_msgpack_unpacker_new;
+     memcpy(&msgpack_unpacker_handlers, zend_get_std_object_handlers(),sizeof msgpack_unpacker_handlers);
+-    msgpack_unpacker_handlers.offset = XtOffsetOf(php_msgpack_unpacker_t, object);
++    msgpack_unpacker_handlers.offset = offsetof(php_msgpack_unpacker_t, object);
+     msgpack_unpacker_handlers.free_obj = php_msgpack_unpacker_free;
+     msgpack_unpacker_handlers.clone_obj = NULL;
+ 
+diff --git a/msgpack_unpack.c b/msgpack_unpack.c
+index e9d357b..12d27a7 100644
+--- a/msgpack_unpack.c
++++ b/msgpack_unpack.c
+@@ -339,7 +339,7 @@ static zend_class_entry* msgpack_unserialize_class(zval **container, zend_string
+                 }
+             }
+             ZEND_HASH_FOREACH_END();
+-            zval_dtor(&container_tmp);
++            zval_ptr_dtor_nogc(&container_tmp);
+         }
+ 
+     }
