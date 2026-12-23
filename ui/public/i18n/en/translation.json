@@ -31,6 +31,7 @@
     },
     "settings": {
         "title": "Settings",
+        "experimental": "experimental",
         "save": "Save",
         "lamp_fqdn": "lamp hostname (FQDN)",
         "http_to_https": "Force HTTPS",

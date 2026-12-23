@@ -224,6 +224,11 @@
                     <cv-dropdown-item value="8.3">PHP 8.3</cv-dropdown-item>
                     <cv-dropdown-item value="8.4">PHP 8.4</cv-dropdown-item>
                     <cv-dropdown-item value="8.5">PHP 8.5</cv-dropdown-item>
+                    <cv-dropdown-item value="8.6"
+                      >PHP 8.6 ({{
+                        $t("settings.experimental")
+                      }})</cv-dropdown-item
+                    >
                   </cv-dropdown>
                   <label class="bx--label">
                     {{ $t("settings.php_upload_max_filesize") }}
