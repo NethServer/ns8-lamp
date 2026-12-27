@@ -70,7 +70,9 @@
         "php_max_execution_time_helper": "Geben Sie 0 ein, um kein Zeitlimit zu setzen, andernfalls geben Sie die maximale Ausführungszeit in Sekunden ein",
         "megabytes": "MB",
         "second": "Sekunde | Sekunden",
-        "unlimited": "unlimitiert"
+        "unlimited": "unlimitiert",
+        "apache_document_root_placeholder": "z. B. öffentlich",
+        "apache_document_root_helper": "Unterverzeichnis unter /var/www/html, das als DocumentRoot verwendet wird. Leer lassen, um /var/www/html direkt zu nutzen."
     },
     "about": {
         "title": "Über"
