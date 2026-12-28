@@ -1,6 +1,15 @@
 # BASE_IMAGE must point to the locally built base image (built by build-images.sh).
 # Example: --build-arg BASE_IMAGE=localhost/ns8-lamp-base:latest
 ARG BASE_IMAGE
+
+# Build stage for the PECL extensions that the PPA does not ship for this PHP
+# version. It leaves /pecl-out empty when there is no pecl-php<version>.sha256.
+# The build tools stay in this stage and never reach the final image.
+FROM ${BASE_IMAGE} AS pecl
+ARG PHP_VERSION
+COPY build-pecl.sh *-php*.patch pecl-php*.sha256 /build/
+RUN /build/build-pecl.sh "${PHP_VERSION}"
+
 FROM ${BASE_IMAGE}
 
 ARG PHP_VERSION
@@ -15,25 +24,26 @@ ENV PHPMYADMIN_ENABLED True
 
 # Install PHP version-specific packages and clean up in a single layer
 RUN apt-get update && \
-    OPCACHE_PKG=$(if [ "${PHP_VERSION}" != "8.5" ]; then echo "php${PHP_VERSION}-opcache"; fi) && \
+    OPCACHE_PKG=$(case "${PHP_VERSION}" in 8.5|8.6) ;; *) echo "php${PHP_VERSION}-opcache" ;; esac) && \
+    if [ "${PHP_VERSION}" = "8.6" ]; then \
+        EXT_PKGS="libmagickwand-6.q16-7t64 libmemcached11t64 libsasl2-2 libc-client2007e"; \
+    else \
+        EXT_PKGS="php${PHP_VERSION}-apcu php${PHP_VERSION}-memcached php${PHP_VERSION}-imagick php${PHP_VERSION}-imap"; \
+    fi && \
     apt-get -y install --no-install-recommends \
         libapache2-mod-php${PHP_VERSION} \
         php${PHP_VERSION}-ftp \
         php${PHP_VERSION}-ldap \
         php${PHP_VERSION}-pdo-mysql \
         php${PHP_VERSION}-mysql \
-        php${PHP_VERSION}-apcu \
         php${PHP_VERSION}-gd \
         php${PHP_VERSION}-xml \
         php${PHP_VERSION}-mbstring \
-        php${PHP_VERSION}-memcached \
-        php${PHP_VERSION}-imagick \
         php${PHP_VERSION}-intl \
         php${PHP_VERSION}-bcmath \
         php${PHP_VERSION}-bz2 \
         php${PHP_VERSION}-gettext \
         php${PHP_VERSION}-gmp \
-        php${PHP_VERSION}-imap \
         php${PHP_VERSION}-odbc \
         php${PHP_VERSION}-soap \
         php${PHP_VERSION}-sqlite3 \
@@ -43,10 +53,17 @@ RUN apt-get update && \
         php${PHP_VERSION}-cli \
         php${PHP_VERSION}-common \
         ${OPCACHE_PKG} \
+        ${EXT_PKGS} \
         php${PHP_VERSION}-readline && \
     apt-get -y autoremove && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+# Extensions built in the pecl stage (empty copy for PHP versions below 8.6)
+COPY --from=pecl /pecl-out/ /
+RUN if [ "${PHP_VERSION}" = "8.6" ]; then \
+        phpenmod -v 8.6 igbinary msgpack apcu imagick imap memcached; \
+    fi
 
 RUN sed -ri \
         -e "s/^upload_max_filesize.*/upload_max_filesize = ${PHP_UPLOAD_MAX_FILESIZE}/" \
@@ -71,7 +88,8 @@ RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" &&
     php -r "unlink('composer-setup.php');" && \
     mv composer.phar /usr/local/bin/composer
 
-# Verify PHP extensions — derived automatically from installed deb packages.
+# Verify PHP extensions — derived automatically from installed deb packages,
+# plus the six extensions that 8.6 builds from PECL, so a missing one is caught.
 # Three checks per extension:
 #   exit 20 — extension not loaded by php -m
 #   exit 30 — .so file missing on disk
@@ -80,7 +98,9 @@ RUN php_ver=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;') && \
     ext_dir=$(php -r 'echo PHP_EXTENSION_DIR;') && \
     skip="cli|common|dev|dbg|pdo-mysql" && \
     loaded_exts=$(php -m 2>/dev/null | tr '[:upper:]' '[:lower:]') && \
-    dpkg -l "php${php_ver}-*" 2>/dev/null | awk '/^ii/{print $2}' | \
+    { dpkg -l "php${php_ver}-*" 2>/dev/null | awk '/^ii/{print $2}'; \
+      for e in apcu imagick imap memcached igbinary msgpack; do echo "php${php_ver}-${e}"; done; } | \
+    sort -u | \
     while IFS= read -r pkg; do \
         ext="${pkg#php${php_ver}-}"; \
         echo "${ext}" | grep -qE "^(${skip})$" && continue; \

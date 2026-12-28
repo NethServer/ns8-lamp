@@ -16,7 +16,7 @@ repobase="${REPOBASE:-ghcr.io/nethserver}"
 reponame="lamp"
 
 # Define PHP versions to build
-PHP_VERSIONS=("7.4" "8.0" "8.1" "8.2" "8.3" "8.4" "8.5")
+PHP_VERSIONS=("7.4" "8.0" "8.1" "8.2" "8.3" "8.4" "8.5" "8.6")
 PHPMYADMIN_VERSION="5.2.3"
 
 # Secure temp dir for FIFO (avoids TOCTOU race of mktemp -u)
